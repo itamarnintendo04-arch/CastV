@@ -5,6 +5,9 @@ on:
     paths: ["ios/**", "app/src/main/assets/receiver/**", ".github/workflows/ios.yml"]
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: macos-15
@@ -34,3 +37,13 @@ jobs:
         with:
           name: CastV-iOS-unsigned-ipa
           path: ios/CastV-unsigned.ipa
+      # Stable public link: https://github.com/<owner>/<repo>/releases/latest/download/CastV-iPhone-unsigned.ipa
+      - name: Publish to the "latest" release
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp ios/CastV-unsigned.ipa CastV-iPhone-unsigned.ipa
+          gh release view android-latest >/dev/null 2>&1 || \
+            gh release create android-latest --target "$GITHUB_SHA" --latest --title "CastV – גרסה אחרונה" --notes "CastV"
+          gh release upload android-latest CastV-iPhone-unsigned.ipa --clobber

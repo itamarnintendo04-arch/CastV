@@ -41,6 +41,6 @@ jobs:
           gh release view android-latest >/dev/null 2>&1 || \
             gh release create android-latest --target "$GITHUB_SHA" --latest \
               --title "CastV – גרסה אחרונה" \
-              --notes "CastV-TV.apk – לטלוויזיה (Android TV / Google TV / Fire TV). CastV-phone.apk – לטלפון."
+              --notes "CastV-TV.apk – לטלוויזיה (Android TV / Google TV / Fire TV). CastV-phone.apk – לטלפון. CastV-iPhone-unsigned.ipa – לאייפון (דרך AltStore / Sideloadly)."
           gh release upload android-latest dist/CastV-TV.apk dist/CastV-phone.apk --clobber
-          gh release edit android-latest --latest --notes "עודכן מ-commit ${GITHUB_SHA::7}. CastV-TV.apk – לטלוויזיה. CastV-phone.apk – לטלפון."
+          gh release edit android-latest --latest --notes "עודכן מ-commit ${GITHUB_SHA::7}. CastV-TV.apk – לטלוויזיה. CastV-phone.apk – לטלפון אנדרואיד. CastV-iPhone-unsigned.ipa – לאייפון (התקנה דרך AltStore / Sideloadly)."
