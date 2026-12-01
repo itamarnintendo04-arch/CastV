@@ -1,0 +1,70 @@
+name: CastV
+options:
+  bundleIdPrefix: com.castv
+  deploymentTarget:
+    iOS: "16.0"
+  developmentLanguage: he
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    MARKETING_VERSION: "1.0"
+    CURRENT_PROJECT_VERSION: "1"
+    # Set your Apple team ID here (or in Xcode → Signing & Capabilities)
+    DEVELOPMENT_TEAM: ""
+    CODE_SIGN_STYLE: Automatic
+targets:
+  CastV:
+    type: application
+    platform: iOS
+    sources:
+      - path: CastV
+      - path: Shared
+      # The browser receiver page is shared with the Android app.
+      - path: ../app/src/main/assets/receiver
+        type: folder
+        buildPhase: resources
+    info:
+      path: CastV/Info.plist
+      properties:
+        CFBundleDisplayName: CastV
+        CFBundleDevelopmentRegion: he
+        UILaunchScreen: {}
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+        UISupportedInterfaceOrientations~ipad:
+          [UIInterfaceOrientationPortrait, UIInterfaceOrientationPortraitUpsideDown,
+           UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
+        NSLocalNetworkUsageDescription: CastV משדר תמונות, סרטונים ושיקוף מסך למכשירים ברשת הביתית שלך.
+        NSBonjourServices: [_http._tcp]
+    entitlements:
+      path: CastV/CastV.entitlements
+      properties:
+        com.apple.security.application-groups: [group.com.castv.app]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.castv.app
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        TARGETED_DEVICE_FAMILY: "1,2"
+    dependencies:
+      - target: CastVBroadcast
+  CastVBroadcast:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: CastVBroadcast
+      - path: Shared
+    info:
+      path: CastVBroadcast/Info.plist
+      properties:
+        CFBundleDisplayName: CastV
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.broadcast-services-upload
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).SampleHandler
+          RPBroadcastProcessMode: RPBroadcastProcessModeSampleBuffer
+    entitlements:
+      path: CastVBroadcast/CastVBroadcast.entitlements
+      properties:
+        com.apple.security.application-groups: [group.com.castv.app]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.castv.app.broadcast
+        TARGETED_DEVICE_FAMILY: "1,2"

@@ -1,0 +1,36 @@
+name: Build iOS
+
+on:
+  push:
+    paths: ["ios/**", "app/src/main/assets/receiver/**", ".github/workflows/ios.yml"]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install XcodeGen
+        run: brew install xcodegen
+      - name: Generate Xcode project
+        working-directory: ios
+        run: xcodegen generate
+      - name: Build (simulator)
+        working-directory: ios
+        run: |
+          xcodebuild -project CastV.xcodeproj -target CastV -sdk iphonesimulator \
+            -configuration Debug CODE_SIGNING_ALLOWED=NO build | tail -n 80
+          exit ${PIPESTATUS[0]}
+      - name: Build unsigned device IPA (for re-signing with Sideloadly / AltStore)
+        working-directory: ios
+        run: |
+          xcodebuild -project CastV.xcodeproj -target CastV -sdk iphoneos \
+            -configuration Release CODE_SIGNING_ALLOWED=NO build | tail -n 40
+          exit_code=${PIPESTATUS[0]}
+          [ $exit_code -eq 0 ] || exit $exit_code
+          mkdir -p Payload && cp -R build/Release-iphoneos/CastV.app Payload/
+          zip -qry CastV-unsigned.ipa Payload
+      - uses: actions/upload-artifact@v4
+        with:
+          name: CastV-iOS-unsigned-ipa
+          path: ios/CastV-unsigned.ipa

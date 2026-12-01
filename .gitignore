@@ -6,3 +6,7 @@ local.properties
 .DS_Store
 captures/
 .kotlin/
+ios/CastV.xcodeproj/
+ios/build/
+ios/Payload/
+*.ipa
