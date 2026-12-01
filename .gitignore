@@ -10,3 +10,4 @@ ios/CastV.xcodeproj/
 ios/build/
 ios/Payload/
 *.ipa
+downloads/
