@@ -11,7 +11,10 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
+import android.content.Intent
+import com.castv.app.pairing.TvPairing
 import com.castv.app.service.CastService
+import kotlinx.coroutines.launch
 import com.castv.app.ui.CastVTheme
 import com.castv.app.ui.MainScreen
 
@@ -46,6 +49,7 @@ class MainActivity : AppCompatActivity() {
             notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
         }
         CastService.start(this)
+        if (savedInstanceState == null) handlePairingLink(intent)
 
         setContent {
             CastVTheme {
@@ -59,6 +63,17 @@ class MainActivity : AppCompatActivity() {
                 )
             }
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        handlePairingLink(intent)
+    }
+
+    /** castv://pair?... – opened when the TV's QR code is scanned with the system camera. */
+    private fun handlePairingLink(intent: Intent?) {
+        val info = TvPairing.parse(intent?.dataString) ?: return
+        graph.scope.launch { graph.controller.message(TvPairing.pair(graph, info)) }
     }
 
     override fun onResume() {

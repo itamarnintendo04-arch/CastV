@@ -4,10 +4,21 @@ import SwiftUI
 
 struct DevicesView: View {
     @EnvironmentObject var model: AppModel
+    @State private var scanning = false
 
     var body: some View {
         NavigationStack {
             List {
+                Section {
+                    Text("פתח את CastV TV בטלוויזיה וסרוק את הקוד שמופיע עליה. הסריקה מאשרת את הטלוויזיה ומחברת אותה מיד.")
+                        .font(.callout)
+                    Button { scanning = true } label: {
+                        Label("סרוק קוד מהטלוויזיה", systemImage: "qrcode.viewfinder")
+                            .frame(maxWidth: .infinity, minHeight: 44)
+                    }
+                    .buttonStyle(.borderedProminent)
+                } header: { Text("טלוויזיה עם אפליקציית CastV TV") }
+
                 Section {
                     if let url = model.baseURL {
                         Text("1. חבר את הטלוויזיה / המחשב לאותה רשת Wi-Fi.\n2. פתח בדפדפן שלו את הכתובת או סרוק את הקוד.\n3. אשר את החיבור כאן.")
@@ -76,6 +87,19 @@ struct DevicesView: View {
                 }
             }
             .navigationTitle("CastV")
+            .sheet(isPresented: $scanning) {
+                ZStack(alignment: .top) {
+                    QRScannerView { code in
+                        scanning = false
+                        model.pairWithTV(code)
+                    }
+                    .ignoresSafeArea()
+                    Text("כוון את המצלמה לקוד שעל מסך הטלוויזיה")
+                        .padding(12)
+                        .background(.thinMaterial, in: Capsule())
+                        .padding(.top, 24)
+                }
+            }
         }
     }
 }

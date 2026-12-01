@@ -56,6 +56,9 @@ dependencies {
     implementation("com.google.android.gms:play-services-cast-framework:22.0.0")
     implementation("androidx.mediarouter:mediarouter:1.7.0")
 
+    // Scans the QR code shown by the CastV TV app (Google code scanner – no camera permission needed)
+    implementation("com.google.android.gms:play-services-code-scanner:16.1.0")
+
     // Embedded HTTP + WebSocket server for browser receivers
     implementation("org.nanohttpd:nanohttpd:2.3.1")
     implementation("org.nanohttpd:nanohttpd-websocket:2.3.1")

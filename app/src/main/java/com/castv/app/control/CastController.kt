@@ -59,6 +59,9 @@ class CastController(
 
     @Volatile private var lastFrame: ByteArray? = null
 
+    /** A TV we just paired with by QR – select it as soon as it connects. */
+    @Volatile private var preferredId: String? = null
+
     val playback: StateFlow<Playback> =
         combine(_target, server.statuses, chromecast.playback, _mirroring) { t, statuses, cc, mirroring ->
             when (t) {
@@ -85,6 +88,12 @@ class CastController(
                 val t = _target.value
                 if (t is BrowserTarget && list.none { it.deviceId == t.id && it.approved }) {
                     _target.value = null
+                }
+                preferredId?.let { pid ->
+                    list.firstOrNull { it.deviceId == pid && it.approved }?.let {
+                        preferredId = null
+                        select(BrowserTarget(it.deviceId, it.name))
+                    }
                 }
                 if (_target.value == null) {
                     list.firstOrNull { it.approved }?.let { select(BrowserTarget(it.deviceId, it.name)) }
@@ -250,6 +259,18 @@ class CastController(
     }
 
     private fun mirrorMsg(active: Boolean) = JSONObject().put("type", "mirror").put("active", active)
+
+    fun preferTarget(id: String) {
+        preferredId = id
+        scope.launch {
+            server.receivers.value.firstOrNull { it.deviceId == id && it.approved }?.let {
+                preferredId = null
+                select(BrowserTarget(it.deviceId, it.name))
+            }
+        }
+    }
+
+    fun message(text: String) = toast(text)
 
     private fun toast(msg: String) {
         _messages.tryEmit(msg)

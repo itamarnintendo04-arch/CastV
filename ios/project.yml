@@ -35,6 +35,12 @@ targets:
            UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
         NSLocalNetworkUsageDescription: CastV משדר תמונות, סרטונים ושיקוף מסך למכשירים ברשת הביתית שלך.
         NSBonjourServices: [_http._tcp]
+        NSCameraUsageDescription: CastV משתמש במצלמה כדי לסרוק את הקוד שמופיע בטלוויזיה.
+        NSAppTransportSecurity:
+          NSAllowsLocalNetworking: true
+        CFBundleURLTypes:
+          - CFBundleURLName: com.castv.app.pair
+            CFBundleURLSchemes: [castv]
     entitlements:
       path: CastV/CastV.entitlements
       properties:

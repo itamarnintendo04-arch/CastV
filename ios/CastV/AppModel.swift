@@ -59,6 +59,8 @@ final class AppModel: ObservableObject {
     private var slideshowTimer: Timer?
     private var pollTimer: Timer?
     private var nextId = 1
+    /// A TV we just paired with by QR – select it as soon as it connects.
+    private var preferredTargetId: String?
 
     init() {
         startServer()
@@ -122,6 +124,47 @@ final class AppModel: ObservableObject {
             }
             self.publish()
         }
+    }
+
+    // MARK: - QR pairing with the CastV TV app
+
+    /// Handles `castv://pair?h=<ip>&p=<port>&id=<tvId>&n=<name>&c=<one-time code>`.
+    /// Scanning the code proves the user can see the TV, so it is approved immediately.
+    func pairWithTV(_ raw: String) {
+        guard let comps = URLComponents(string: raw), comps.scheme == "castv", comps.host == "pair" else {
+            return show("זה לא קוד של CastV TV")
+        }
+        var q: [String: String] = [:]
+        comps.queryItems?.forEach { q[$0.name] = $0.value ?? "" }
+        guard let host = q["h"], let port = q["p"], let id = q["id"], !id.isEmpty, let code = q["c"],
+              let url = URL(string: "http://\(host):\(port)/connect") else { return show("קוד לא תקין") }
+        guard let base = baseURL else { return show("האייפון לא מחובר ל-Wi-Fi") }
+        let name = String((q["n"].flatMap { $0.isEmpty ? nil : $0 } ?? "טלוויזיה").prefix(40))
+
+        let token = TrustStore.approve(id: id, name: name)
+        var req = URLRequest(url: url, timeoutInterval: 6)
+        req.httpMethod = "POST"
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        req.httpBody = try? JSONSerialization.data(withJSONObject: [
+            "phoneUrl": base, "token": token, "code": code, "phoneName": UIDevice.current.name,
+        ])
+        show("מתחבר ל-\(name)…")
+        URLSession.shared.dataTask(with: req) { _, response, _ in
+            let status = (response as? HTTPURLResponse)?.statusCode ?? -1
+            DispatchQueue.main.async {
+                if status == 200 {
+                    self.preferredTargetId = id
+                    self.trusted = TrustStore.all()
+                    self.toast = "\(name) מחובר ✓"
+                } else {
+                    TrustStore.revoke(id: id)
+                    self.trusted = TrustStore.all()
+                    self.toast = status == 403 ? "הקוד בטלוויזיה התחלף – סרוק שוב"
+                        : status == -1 ? "לא ניתן להגיע לטלוויזיה – ודא ששניהם באותה רשת"
+                        : "הטלוויזיה סירבה לחיבור (\(status))"
+                }
+            }
+        }.resume()
     }
 
     // MARK: - Media
@@ -297,6 +340,10 @@ final class AppModel: ObservableObject {
             if let t = self.targetId, !list.contains(where: { $0.id == t && $0.approved }) {
                 // keep the selection so the broadcast extension still knows the target
                 if !trusted.contains(where: { $0.id == t }) { self.targetId = nil }
+            }
+            if let pid = self.preferredTargetId, list.contains(where: { $0.id == pid && $0.approved }) {
+                self.targetId = pid
+                self.preferredTargetId = nil
             }
             if self.targetId == nil || !list.contains(where: { $0.id == self.targetId && $0.approved }),
                let first = list.first(where: { $0.approved }) {

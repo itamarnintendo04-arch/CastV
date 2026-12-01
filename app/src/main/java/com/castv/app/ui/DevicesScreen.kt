@@ -23,6 +23,16 @@ import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.HourglassTop
 import androidx.compose.material.icons.filled.Tv
+import androidx.compose.material.icons.filled.QrCodeScanner
+import androidx.compose.foundation.layout.height
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import com.castv.app.pairing.TvPairing
+import com.google.mlkit.vision.barcode.common.Barcode
+import com.google.mlkit.vision.codescanner.GmsBarcodeScannerOptions
+import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
+import kotlinx.coroutines.launch
 import androidx.compose.material.icons.filled.Wifi
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
@@ -60,10 +70,44 @@ fun DevicesScreen(graph: AppGraph) {
     val url = remember(port) { graph.server.baseUrl() }
     val qr = remember(url) { url?.let { qrBitmap(it) } }
 
+    val scope = rememberCoroutineScope()
+    var pairing by remember { mutableStateOf(false) }
+
+    fun scanTvCode() {
+        val options = GmsBarcodeScannerOptions.Builder().setBarcodeFormats(Barcode.FORMAT_QR_CODE).build()
+        GmsBarcodeScanning.getClient(ctx, options).startScan()
+            .addOnSuccessListener { barcode ->
+                val info = TvPairing.parse(barcode.rawValue)
+                if (info == null) {
+                    controller.message("זה לא קוד של CastV TV")
+                } else {
+                    scope.launch {
+                        pairing = true
+                        controller.message(TvPairing.pair(graph, info))
+                        pairing = false
+                    }
+                }
+            }
+            .addOnFailureListener { controller.message("הסורק אינו זמין (נדרש Google Play Services)") }
+    }
+
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
+        SectionCard("טלוויזיה עם אפליקציית CastV TV") {
+            Text(
+                "פתח את CastV TV בטלוויזיה וסרוק את הקוד שמופיע עליה. הסריקה מאשרת את הטלוויזיה ומחברת אותה מיד.",
+                style = MaterialTheme.typography.bodyMedium,
+            )
+            Spacer(Modifier.height(8.dp))
+            Button(onClick = { scanTvCode() }, enabled = !pairing, modifier = Modifier.fillMaxWidth().height(52.dp)) {
+                Icon(Icons.Filled.QrCodeScanner, null)
+                Spacer(Modifier.width(8.dp))
+                Text(if (pairing) "מתחבר…" else "סרוק קוד מהטלוויזיה")
+            }
+        }
+
         SectionCard("Chromecast / Android TV / Google TV") {
             Text(
                 "לחץ על כפתור השידור כדי לבחור מכשיר Cast ברשת. אפשר לשדר אליו תמונות וסרטונים ולשלוט בהם מהשלט.",

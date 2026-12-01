@@ -14,3 +14,4 @@ dependencyResolutionManagement {
 }
 rootProject.name = "CastV"
 include(":app")
+include(":tv")
