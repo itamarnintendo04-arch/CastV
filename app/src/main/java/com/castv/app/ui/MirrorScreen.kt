@@ -21,6 +21,8 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
+import androidx.compose.material3.Switch
+import android.os.Build
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -94,10 +96,23 @@ fun MirrorScreen(graph: AppGraph, onStartMirror: () -> Unit) {
                 onValueChange = { controller.mirrorSettings.value = settings.copy(quality = it.toInt()) },
                 valueRange = 30f..90f,
             )
-            Text(
-                "טיפ: ברשת איטית הורד רזולוציה או איכות. הקול של הטלפון אינו משודר בשיקוף.",
-                style = MaterialTheme.typography.bodySmall,
-            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("שדר גם קול")
+                    Text(
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q)
+                            "הקול של סרטונים, משחקים ואפליקציות יושמע במכשיר היעד. אפליקציות מוגנות (למשל נטפליקס) חוסמות לכידת קול."
+                        else "דורש אנדרואיד 10 ומעלה.",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+                Switch(
+                    checked = settings.audio && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q,
+                    enabled = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q,
+                    onCheckedChange = { controller.mirrorSettings.value = settings.copy(audio = it) },
+                )
+            }
+            Text("טיפ: ברשת איטית הורד רזולוציה או איכות.", style = MaterialTheme.typography.bodySmall)
         }
     }
 }

@@ -244,6 +244,11 @@ class CastController(
         (_target.value as? BrowserTarget)?.let { server.sendFrame(it.id, jpeg) }
     }
 
+    /** Called on the audio thread for every PCM packet. */
+    fun onMirrorAudio(packet: ByteArray) {
+        (_target.value as? BrowserTarget)?.let { server.sendAudio(it.id, packet) }
+    }
+
     private fun mirrorMsg(active: Boolean) = JSONObject().put("type", "mirror").put("active", active)
 
     private fun toast(msg: String) {

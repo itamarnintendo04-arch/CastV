@@ -136,6 +136,7 @@ class ScreenCapturer(
         lastEncodeAt = SystemClock.uptimeMillis()
         val src = if (b.width != width) Bitmap.createBitmap(b, 0, 0, width.coerceAtMost(b.width), b.height) else b
         out.reset()
+        out.write(FRAME_VIDEO.toInt()) // packet type prefix, see receiver/index.html
         src.compress(Bitmap.CompressFormat.JPEG, settings.quality.coerceIn(20, 95), out)
         if (src !== b) src.recycle()
         onFrame(out.toByteArray())
@@ -163,5 +164,9 @@ class ScreenCapturer(
         val w = ((metrics.widthPixels * scale).toInt() / 2) * 2
         val h = ((metrics.heightPixels * scale).toInt() / 2) * 2
         return Triple(w.coerceAtLeast(2), h.coerceAtLeast(2), metrics.densityDpi)
+    }
+
+    companion object {
+        const val FRAME_VIDEO: Byte = 1
     }
 }

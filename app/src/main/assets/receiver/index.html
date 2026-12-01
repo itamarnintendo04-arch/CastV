@@ -128,7 +128,7 @@
     clearTimeout(retryTimer);
     var proto = location.protocol === 'https:' ? 'wss://' : 'ws://';
     try { ws = new WebSocket(proto + location.host + '/ws'); } catch (e) { return scheduleRetry(); }
-    ws.binaryType = 'blob';
+    ws.binaryType = 'arraybuffer';
     ws.onopen = function () {
       $('badge').classList.add('on');
       send({ type: 'hello', deviceId: deviceId, name: store.get('castv.name') || guessName(),
@@ -140,8 +140,8 @@
       if (typeof ev.data === 'string') {
         var m; try { m = JSON.parse(ev.data); } catch (e) { return; }
         onMessage(m);
-      } else if (mode === 'mirror') {
-        drawFrame(ev.data);
+      } else {
+        onBinary(ev.data);
       }
     };
     ws.onclose = function () {
@@ -163,6 +163,7 @@
         if (m.status === 'approved') {
           approved = true;
           if (m.token) store.set('castv.token', m.token);
+          if (m.mirrorPort) startMirrorLink(m.mirrorPort);
           $('idleName').textContent = 'שם המכשיר: ' + (store.get('castv.name') || guessName());
           if (mode === 'idle') show('idle');
           toast('החיבור אושר ✓');
@@ -179,7 +180,8 @@
         break;
       case 'show': if (approved) showMedia(m); break;
       case 'mirror':
-        if (m.active) { stopMedia(); mode = 'mirror'; show('mirror'); }
+        lastMirrorFromMain = !!m.active;
+        if (m.active) { stopMedia(); mode = 'mirror'; show('mirror'); audioContext(); }
         else if (mode === 'mirror') { mode = 'idle'; show('idle'); }
         sendStatus();
         break;
@@ -187,6 +189,92 @@
       case 'idle': stopMedia(); mode = 'idle'; title = ''; show('idle'); sendStatus(); break;
     }
   }
+
+  // ---------------------------------------------------------------- binary packets
+  // [0x01][JPEG bytes]                                       → mirrored screen frame
+  // [0x02][channels u8][sampleRate u32 LE][int16 LE samples] → mirrored audio
+  function onBinary(buf) {
+    if (!buf || buf.byteLength < 2) return;
+    var u8 = new Uint8Array(buf);
+    if (u8[0] === 1) { if (mode === 'mirror') drawFrame(new Blob([u8.subarray(1)], { type: 'image/jpeg' })); }
+    else if (u8[0] === 2) { if (mode === 'mirror') playPcm(buf); }
+  }
+
+  // ---------------------------------------------------------------- mirror audio
+  var actx = null, gainNode = null, nextTime = 0, mirrorVolume = 1, mirrorMuted = false;
+  function audioContext() {
+    if (!actx) {
+      var AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return null;
+      actx = new AC();
+      gainNode = actx.createGain();
+      gainNode.connect(actx.destination);
+      applyGain();
+    }
+    if (actx.state === 'suspended') actx.resume().catch(function () {});
+    return actx;
+  }
+  function applyGain() { if (gainNode) gainNode.gain.value = mirrorMuted ? 0 : mirrorVolume; }
+  function playPcm(buf) {
+    var a = audioContext();
+    if (!a) return;
+    if (a.state !== 'running') { $('unmute').classList.remove('hidden'); return; }
+    var dv = new DataView(buf);
+    var ch = dv.getUint8(1) || 1, rate = dv.getUint32(2, true);
+    var frames = Math.floor((buf.byteLength - 6) / 2 / ch);
+    if (frames <= 0 || rate < 8000 || rate > 96000) return;
+    var ab = a.createBuffer(ch, frames, rate);
+    for (var c = 0; c < ch; c++) {
+      var d = ab.getChannelData(c);
+      for (var i = 0, o = 6 + c * 2; i < frames; i++, o += ch * 2) d[i] = dv.getInt16(o, true) / 32768;
+    }
+    var src = a.createBufferSource();
+    src.buffer = ab;
+    src.connect(gainNode);
+    var now = a.currentTime;
+    // ~120 ms jitter buffer; resync if we fell behind or drifted too far ahead.
+    if (nextTime < now + 0.02 || nextTime > now + 0.6) nextTime = now + 0.12;
+    src.start(nextTime);
+    nextTime += ab.duration;
+  }
+
+  // ---------------------------------------------------------------- iPhone mirror link
+  // On iPhone the screen is captured by a separate broadcast extension with its own port.
+  var mirrorWs = null, mirrorPort = 0, mirrorTimer = null;
+  function startMirrorLink(port) {
+    if (mirrorPort === port) return;
+    mirrorPort = port;
+    connectMirror();
+  }
+  function connectMirror() {
+    clearTimeout(mirrorTimer);
+    if (!mirrorPort || stopped) return;
+    var proto = location.protocol === 'https:' ? 'wss://' : 'ws://';
+    var sock;
+    try { sock = new WebSocket(proto + location.hostname + ':' + mirrorPort + '/ws'); } catch (e) { return retryMirror(); }
+    sock.binaryType = 'arraybuffer';
+    mirrorWs = sock;
+    sock.onopen = function () {
+      sock.send(JSON.stringify({ type: 'hello', deviceId: deviceId, name: store.get('castv.name') || guessName(),
+                                 token: store.get('castv.token') || '' }));
+    };
+    sock.onmessage = function (ev) {
+      if (typeof ev.data !== 'string') return onBinary(ev.data);
+      var m; try { m = JSON.parse(ev.data); } catch (e) { return; }
+      if (m.type === 'mirror') {
+        if (m.active) { stopMedia(); mode = 'mirror'; show('mirror'); }
+        else if (mode === 'mirror') { mode = 'idle'; show('idle'); }
+      }
+    };
+    sock.onclose = function () {
+      if (mirrorWs === sock) mirrorWs = null;
+      if (mode === 'mirror' && !(ws && ws.readyState === 1 && lastMirrorFromMain)) { mode = 'idle'; show(approved ? 'idle' : 'offline'); }
+      retryMirror();
+    };
+    sock.onerror = function () { try { sock.close(); } catch (e) {} };
+  }
+  function retryMirror() { clearTimeout(mirrorTimer); mirrorTimer = setTimeout(connectMirror, 3000); }
+  var lastMirrorFromMain = false;
 
   // ---------------------------------------------------------------- mirroring
   var decoding = false, pendingBlob = null, ctx = canvas.getContext('2d');
@@ -262,8 +350,10 @@
       case 'toggle': if (mode === 'video') { if (video.paused) playVideo(); else video.pause(); } break;
       case 'seekTo': if (mode === 'video') video.currentTime = Math.max(0, (value || 0) / 1000); break;
       case 'seekBy': if (mode === 'video') video.currentTime = Math.max(0, video.currentTime + (value || 0) / 1000); break;
-      case 'volume': video.volume = Math.min(1, Math.max(0, value)); if (video.muted && value > 0) { video.muted = false; $('unmute').classList.add('hidden'); } break;
-      case 'mute': video.muted = !video.muted; if (!video.muted) $('unmute').classList.add('hidden'); break;
+      case 'volume': if (mode === 'mirror') { mirrorVolume = Math.min(1, Math.max(0, value)); applyGain(); break; }
+        video.volume = Math.min(1, Math.max(0, value)); if (video.muted && value > 0) { video.muted = false; $('unmute').classList.add('hidden'); } break;
+      case 'mute': if (mode === 'mirror') { mirrorMuted = !mirrorMuted; applyGain(); break; }
+        video.muted = !video.muted; if (!video.muted) $('unmute').classList.add('hidden'); break;
       case 'rotate': rot = (rot + 90) % 360; applyTransform(); break;
       case 'zoomIn': zoom = Math.min(4, zoom * 1.25); applyTransform(); break;
       case 'zoomOut': zoom = Math.max(1, zoom / 1.25); applyTransform(); break;
@@ -280,7 +370,8 @@
       playing: isVideo && !video.paused && !video.ended,
       position: isVideo ? Math.round(video.currentTime * 1000) : 0,
       duration: isVideo && isFinite(video.duration) ? Math.round(video.duration * 1000) : 0,
-      volume: video.volume, muted: video.muted
+      volume: mode === 'mirror' ? mirrorVolume : video.volume,
+      muted: mode === 'mirror' ? mirrorMuted : video.muted
     });
   }
 
@@ -292,11 +383,12 @@
   statusTimer = setInterval(function () { if (mode === 'video' && !video.paused) sendStatus(); }, 1000);
 
   // ---------------------------------------------------------------- UI
-  $('unmute').onclick = function () { video.muted = false; $('unmute').classList.add('hidden'); sendStatus(); };
+  $('unmute').onclick = function () { audioContext(); video.muted = false; $('unmute').classList.add('hidden'); sendStatus(); };
 
   $('connect').onclick = function () {
     var n = $('name').value.trim() || guessName();
     store.set('castv.name', n);
+    audioContext(); // unlock audio with this click
     show('offline');
     connect();
   };

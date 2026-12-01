@@ -27,6 +27,12 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
+    private val audioPermission =
+        registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+            if (!granted) Toast.makeText(this, "השיקוף יתחיל ללא קול", Toast.LENGTH_SHORT).show()
+            launchProjection()
+        }
+
     private val notificationPermission =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
 
@@ -66,6 +72,15 @@ class MainActivity : AppCompatActivity() {
             Toast.makeText(this, it, Toast.LENGTH_LONG).show()
             return
         }
+        val wantsAudio = graph.controller.mirrorSettings.value.audio && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
+        if (wantsAudio && ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            audioPermission.launch(Manifest.permission.RECORD_AUDIO)
+        } else {
+            launchProjection()
+        }
+    }
+
+    private fun launchProjection() {
         val mpm = getSystemService(MediaProjectionManager::class.java)
         projectionLauncher.launch(mpm.createScreenCaptureIntent())
     }

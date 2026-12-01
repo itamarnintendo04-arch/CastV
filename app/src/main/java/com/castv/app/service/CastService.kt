@@ -20,7 +20,10 @@ import androidx.core.content.IntentCompat
 import com.castv.app.MainActivity
 import com.castv.app.R
 import com.castv.app.graph
+import com.castv.app.mirror.AudioCapturer
 import com.castv.app.mirror.ScreenCapturer
+import android.Manifest
+import android.content.pm.PackageManager
 
 /**
  * Keeps the local server alive while the app is in the background (so a video keeps
@@ -29,6 +32,7 @@ import com.castv.app.mirror.ScreenCapturer
 class CastService : Service() {
 
     private var capturer: ScreenCapturer? = null
+    private var audioCapturer: AudioCapturer? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -87,15 +91,26 @@ class CastService : Service() {
                 // User revoked from the system UI / status bar chip.
                 ContextCompat.getMainExecutor(this).execute {
                     capturer = null
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) audioCapturer?.stop()
+                    audioCapturer = null
                     controller.onMirrorStopped()
                     goForeground(mirroring = false)
                 }
             },
         ).also { it.start() }
+        if (controller.mirrorSettings.value.audio && canCaptureAudio()) {
+            audioCapturer = AudioCapturer(projection, controller::onMirrorAudio).takeIf { it.start() }
+        }
         controller.onMirrorStarted()
     }
 
+    private fun canCaptureAudio(): Boolean =
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q &&
+            ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+
     private fun stopCapture() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) audioCapturer?.stop()
+        audioCapturer = null
         capturer?.stop()
         capturer = null
         graph.controller.onMirrorStopped()
@@ -113,19 +128,24 @@ class CastService : Service() {
     }
 
     private fun goForeground(mirroring: Boolean) {
-        val type = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            if (mirroring) {
-                ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION or ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE
-            } else {
-                ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE
-            }
-        } else {
-            0
+        val notification = buildNotification(mirroring)
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+            ServiceCompat.startForeground(this, NOTIFICATION_ID, notification, 0)
+            return
         }
+        var type = ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE
+        if (mirroring) type = type or ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION
+        val withMic = if (mirroring && canCaptureAudio()) type or ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE else type
         try {
-            ServiceCompat.startForeground(this, NOTIFICATION_ID, buildNotification(mirroring), type)
+            ServiceCompat.startForeground(this, NOTIFICATION_ID, notification, withMic)
         } catch (e: Exception) {
-            Log.e(TAG, "startForeground failed", e)
+            // Microphone type can be refused (e.g. started from background) – retry without it.
+            Log.w(TAG, "startForeground with mic failed, retrying", e)
+            try {
+                ServiceCompat.startForeground(this, NOTIFICATION_ID, notification, type)
+            } catch (e2: Exception) {
+                Log.e(TAG, "startForeground failed", e2)
+            }
         }
     }
 

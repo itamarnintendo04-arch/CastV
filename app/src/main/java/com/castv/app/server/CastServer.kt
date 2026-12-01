@@ -21,6 +21,7 @@ import java.io.InputStream
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * Local HTTP + WebSocket server.
@@ -137,6 +138,10 @@ class CastServer(
 
     fun sendFrame(deviceId: String, jpeg: ByteArray) {
         sockets[deviceId]?.takeIf { it.approved }?.sendFrame(jpeg)
+    }
+
+    fun sendAudio(deviceId: String, packet: ByteArray) {
+        sockets[deviceId]?.takeIf { it.approved }?.sendAudio(packet)
     }
 
     // ---- internals -----------------------------------------------------------------------
@@ -289,6 +294,7 @@ class CastServer(
 
         private val sender = Executors.newSingleThreadExecutor()
         private val frameBusy = AtomicBoolean(false)
+        private val audioPending = AtomicInteger(0)
 
         override fun onOpen() {}
 
@@ -330,6 +336,26 @@ class CastServer(
             }
         }
 
+        /** Audio is queued (not dropped like video) unless the link falls far behind. */
+        fun sendAudio(bytes: ByteArray) {
+            if (audioPending.incrementAndGet() > MAX_AUDIO_BACKLOG) {
+                audioPending.decrementAndGet()
+                return
+            }
+            try {
+                sender.execute {
+                    try {
+                        send(bytes)
+                    } catch (_: Exception) {
+                    } finally {
+                        audioPending.decrementAndGet()
+                    }
+                }
+            } catch (_: Exception) {
+                audioPending.decrementAndGet()
+            }
+        }
+
         fun closeQuietly() {
             runCatching {
                 sender.execute { runCatching { close(WebSocketFrame.CloseCode.NormalClosure, "bye", false) } }
@@ -340,5 +366,6 @@ class CastServer(
     companion object {
         private const val TAG = "CastServer"
         private const val SOCKET_TIMEOUT_MS = 20_000
+        private const val MAX_AUDIO_BACKLOG = 12 // ~0.5 s
     }
 }

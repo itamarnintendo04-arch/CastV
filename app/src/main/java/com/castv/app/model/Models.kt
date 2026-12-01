@@ -47,6 +47,7 @@ data class MirrorSettings(
     val maxSize: Int = 1280, // longest edge in pixels
     val fps: Int = 20,
     val quality: Int = 70,   // JPEG quality
+    val audio: Boolean = true, // also stream the phone's playback audio
 )
 
 /** A receiver currently connected over WebSocket. */
