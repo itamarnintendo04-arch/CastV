@@ -27,6 +27,7 @@ final class MiniServer {
     var httpHandler: ((HTTPRequest) -> HTTPBody)?
     var onText: ((WSConnection, String) -> Void)?
     var onClose: ((WSConnection) -> Void)?
+    var onListenerFailed: ((NWError) -> Void)?
 
     init(port: UInt16, queue: DispatchQueue) {
         self.port = port
@@ -39,6 +40,9 @@ final class MiniServer {
         guard let p = NWEndpoint.Port(rawValue: port) else { throw URLError(.badURL) }
         let l = try NWListener(using: params, on: p)
         l.newConnectionHandler = { [weak self] c in self?.accept(c) }
+        l.stateUpdateHandler = { [weak self] state in
+            if case let .failed(error) = state { self?.onListenerFailed?(error) }
+        }
         l.start(queue: queue)
         listener = l
     }

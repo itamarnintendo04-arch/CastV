@@ -2,11 +2,10 @@ import Foundation
 
 /// State shared between the app and the broadcast extension through an App Group.
 enum SharedStore {
-    static let appGroup = "group.com.castv.app"
     static let appPort: UInt16 = 8080
     static let mirrorPort: UInt16 = 8090
 
-    static var defaults: UserDefaults { UserDefaults(suiteName: appGroup) ?? .standard }
+    static var defaults: UserDefaults { UserDefaults(suiteName: AppGroup.identifier) ?? .standard }
 
     /// The receiver the user picked in the app; the extension mirrors only to it (nil = all approved).
     static var selectedDeviceId: String? {

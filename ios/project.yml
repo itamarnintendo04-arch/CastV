@@ -66,6 +66,8 @@ targets:
           NSExtensionPointIdentifier: com.apple.broadcast-services-upload
           NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).SampleHandler
           RPBroadcastProcessMode: RPBroadcastProcessModeSampleBuffer
+        NSAppTransportSecurity:
+          NSAllowsLocalNetworking: true
     entitlements:
       path: CastVBroadcast/CastVBroadcast.entitlements
       properties:

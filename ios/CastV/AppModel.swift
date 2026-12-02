@@ -62,16 +62,45 @@ final class AppModel: ObservableObject {
     /// A TV we just paired with by QR – select it as soon as it connects.
     private var preferredTargetId: String?
 
+    private var backgroundTask: UIBackgroundTaskIdentifier = .invalid
+
     init() {
         startServer()
-        pollTimer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
+        // Keep the server alive briefly after switching apps, so receivers can join the
+        // mirror (the extension verifies them through this server if needed).
+        NotificationCenter.default.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { [weak self] _ in
+            guard let self, self.backgroundTask == .invalid else { return }
+            self.backgroundTask = UIApplication.shared.beginBackgroundTask { [weak self] in self?.endBackgroundTask() }
+        }
+        NotificationCenter.default.addObserver(forName: UIApplication.willEnterForegroundNotification, object: nil, queue: .main) { [weak self] _ in
+            self?.endBackgroundTask()
+        }
+        pollTimer = Timer.scheduledTimer(withTimeInterval: 1.5, repeats: true) { [weak self] _ in
             guard let self else { return }
-            let b = SharedStore.isBroadcasting
-            if b != self.isBroadcasting { self.isBroadcasting = b }
+            self.probeBroadcast()
             let url = NetworkInfo.localIPv4().map { "http://\($0):\(SharedStore.appPort)" }
             if url != self.baseURL { self.baseURL = url }
         }
         baseURL = NetworkInfo.localIPv4().map { "http://\($0):\(SharedStore.appPort)" }
+    }
+
+    private func endBackgroundTask() {
+        if backgroundTask != .invalid {
+            UIApplication.shared.endBackgroundTask(backgroundTask)
+            backgroundTask = .invalid
+        }
+    }
+
+    /// The extension's server answers on the mirror port only while broadcasting –
+    /// works even when the App Group isn't shared.
+    private func probeBroadcast() {
+        guard let url = URL(string: "http://127.0.0.1:\(SharedStore.mirrorPort)/") else { return }
+        URLSession.shared.dataTask(with: URLRequest(url: url, timeoutInterval: 1)) { [weak self] _, response, _ in
+            let live = response != nil || SharedStore.isBroadcasting
+            DispatchQueue.main.async {
+                if self?.isBroadcasting != live { self?.isBroadcasting = live }
+            }
+        }.resume()
     }
 
     // MARK: - Server lifecycle
@@ -317,6 +346,11 @@ final class AppModel: ObservableObject {
             guard let url = Bundle.main.url(forResource: "index", withExtension: "html", subdirectory: "receiver"),
                   let data = try? Data(contentsOf: url) else { return .status(404, "Receiver page missing") }
             return .data(data, contentType: "text/html; charset=utf-8")
+        }
+        if req.path == "/verify" {
+            // Used by the broadcast extension when it can't read the shared trust store.
+            let ok = TrustStore.isValid(id: req.query["id"] ?? "", token: req.query["t"] ?? "")
+            return ok ? .status(200, "ok") : .status(403, "denied")
         }
         if req.path.hasPrefix("/media/") {
             guard TrustStore.isTokenValid(req.query["t"] ?? "") else { return .status(403, "Forbidden") }

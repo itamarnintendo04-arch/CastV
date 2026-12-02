@@ -20,6 +20,7 @@ class SampleHandler: RPBroadcastSampleHandler {
     private var lastFrameTime: CFTimeInterval = 0
 
     // Only read/written on serverQueue.
+    private var verified: [String: String] = [:] // deviceId → token confirmed by the app
     private var targetId: String?
     private var targetCheckedAt = Date.distantPast
 
@@ -30,6 +31,11 @@ class SampleHandler: RPBroadcastSampleHandler {
         let s = MiniServer(port: SharedStore.mirrorPort, queue: serverQueue)
         s.httpHandler = { _ in .status(404, "CastV mirror") }
         s.onText = { [weak self] ws, text in self?.handle(ws, text) }
+        s.onListenerFailed = { [weak self] error in
+            self?.finishBroadcastWithError(NSError(domain: "CastV", code: 2, userInfo: [
+                NSLocalizedDescriptionKey: "שרת השיקוף נכשל: \(error.localizedDescription). בדוק ש-CastV מורשה ב'רשת מקומית' בהגדרות.",
+            ]))
+        }
         do {
             try s.start()
         } catch {
@@ -124,24 +130,57 @@ class SampleHandler: RPBroadcastSampleHandler {
         case "hello":
             let id = msg["deviceId"] as? String ?? ""
             let token = msg["token"] as? String ?? ""
+            guard !id.isEmpty, !token.isEmpty else { return deny(ws) }
             // No UI here: only devices already approved in the app may connect.
-            guard TrustStore.isValid(id: id, token: token) else {
-                ws.sendJSON(["type": "auth", "status": "denied"])
-                ws.close()
+            if TrustStore.isValid(id: id, token: token) || verified[id] == token {
+                accept(ws, id: id)
                 return
             }
-            ws.deviceId = id
-            ws.approved = true
-            // Show the mirror only on the selected receiver (or on everyone if it isn't connected).
-            let selected = SharedStore.selectedDeviceId
-            let selectedConnected = server?.sockets.values.contains { $0.approved && $0.deviceId == selected } ?? false
-            if selected == nil || selected == id || !selectedConnected {
-                ws.sendJSON(["type": "mirror", "active": true])
+            // Shared storage unavailable/out of date → ask the app (works while it is alive).
+            verifyWithApp(id: id, token: token) { ok in
+                self.serverQueue.async {
+                    if ok {
+                        self.verified[id] = token
+                        self.accept(ws, id: id)
+                    } else {
+                        self.deny(ws)
+                    }
+                }
             }
         case "ping":
             ws.sendJSON(["type": "pong"])
         default:
             break
+        }
+    }
+
+    private func deny(_ ws: WSConnection) {
+        ws.sendJSON(["type": "auth", "status": "denied"])
+        ws.close()
+    }
+
+    private func verifyWithApp(id: String, token: String, completion: @escaping (Bool) -> Void) {
+        var c = URLComponents()
+        c.scheme = "http"
+        c.host = "127.0.0.1"
+        c.port = Int(SharedStore.appPort)
+        c.path = "/verify"
+        c.queryItems = [URLQueryItem(name: "id", value: id), URLQueryItem(name: "t", value: token)]
+        guard let url = c.url else { return completion(false) }
+        URLSession.shared.dataTask(with: URLRequest(url: url, timeoutInterval: 3)) { _, response, _ in
+            completion((response as? HTTPURLResponse)?.statusCode == 200)
+        }.resume()
+    }
+
+    /// Call on serverQueue.
+    private func accept(_ ws: WSConnection, id: String) {
+        ws.deviceId = id
+        ws.approved = true
+        // Show the mirror only on the selected receiver (or on everyone if it isn't connected).
+        let selected = SharedStore.selectedDeviceId
+        let selectedConnected = server?.sockets.values.contains { $0.approved && $0.deviceId == selected } ?? false
+        if selected == nil || selected == id || !selectedConnected {
+            ws.sendJSON(["type": "mirror", "active": true])
         }
     }
 }

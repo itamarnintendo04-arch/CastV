@@ -26,6 +26,15 @@ struct MirrorView: View {
                     Text("אפשר גם: מרכז הבקרה ← לחיצה ארוכה על 'הקלטת מסך' ← CastV ← 'התחל שידור'. אפשר לעבור לכל אפליקציה – המסך והקול ימשיכו להשתקף.")
                 }
 
+                if !AppGroup.isAvailable {
+                    Section {
+                        Label("ההגדרות לא משותפות עם רכיב השיקוף (App Group). השיקוף יעבוד, אבל התחל אותו מהכפתור כאן כשהאפליקציה פתוחה, והגדרות האיכות לא יחולו.",
+                              systemImage: "exclamationmark.triangle.fill")
+                            .font(.callout)
+                            .foregroundStyle(.orange)
+                    }
+                }
+
                 Section {
                     Toggle("שדר גם קול", isOn: $model.settings.audio)
                     Picker("רזולוציה", selection: $model.settings.maxSize) {
